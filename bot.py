@@ -1,5 +1,5 @@
 from aiogram import Bot, Dispatcher, types
-from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.types import ReplyKeyboardMarkup, KeyboardButton, InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardRemove
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -9,21 +9,18 @@ import os
 import sqlite3
 import random
 
-TOKEN = os.getenv("token") or "8943162754:AAE4-orBjLErOKcNeYfrlGFXOvYB72G8f0M"
+TOKEN = os.getenv("token") or "ВАШ_ТОКЕН"
 
-# --- Инициализация бота и диспетчера с FSM ---
 storage = MemoryStorage()
 bot = Bot(token=TOKEN, base_url="https://telegram-bot-api.mia.ec/bot")
 dp = Dispatcher(storage=storage)
 
-# --- Состояния FSM ---
 class Form(StatesGroup):
-    MAIN = State()           # выбор ОГЭ/ЕГЭ
-    SUBJECT = State()        # выбор предмета
-    TASK_TYPE = State()      # выбор номера задания
-    TRAINING = State()       # просмотр задания
+    MAIN = State()
+    SUBJECT = State()
+    TASK_TYPE = State()
+    TRAINING = State()
 
-# --- База данных ---
 def init_db():
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
@@ -38,7 +35,6 @@ def init_db():
     c.execute('''CREATE TABLE IF NOT EXISTS user_progress (
         user_id INTEGER, task_id INTEGER, solved BOOLEAN DEFAULT 0,
         PRIMARY KEY (user_id, task_id))''')
-    # Заполним тестовыми данными, если пусто
     c.execute("SELECT COUNT(*) FROM subjects")
     if c.fetchone()[0] == 0:
         subjects = [
@@ -46,14 +42,12 @@ def init_db():
             (4, "Математика", "ЕГЭ"), (5, "Физика", "ЕГЭ"), (6, "Информатика", "ЕГЭ")
         ]
         c.executemany("INSERT INTO subjects (id, name, exam_type) VALUES (?, ?, ?)", subjects)
-        # Добавим 3 типа заданий для математики ОГЭ (номера 1, 2, 3)
         task_types = [
             (1, 1, 1, "Числа и вычисления"),
             (2, 1, 2, "Алгебраические выражения"),
             (3, 1, 3, "Уравнения и неравенства")
         ]
         c.executemany("INSERT INTO task_types (id, subject_id, number, description) VALUES (?, ?, ?, ?)", task_types)
-        # Добавим тестовые задания (по одному на каждый тип)
         tasks = [
             (1, 1, "Условие задания 1 (заглушка)", "Решение задания 1", "Ответ 1", "Теория к заданию 1"),
             (2, 2, "Условие задания 2 (заглушка)", "Решение задания 2", "Ответ 2", "Теория к заданию 2"),
@@ -65,7 +59,6 @@ def init_db():
 
 init_db()
 
-# --- Функции работы с БД ---
 def get_subjects(exam_type):
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
@@ -91,7 +84,6 @@ def get_task_by_type(task_type_id):
     return row
 
 def get_unsolved_tasks(user_id, task_type_id):
-    """Возвращает список ID заданий данного типа, которые пользователь ещё не решал."""
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
     c.execute('''SELECT t.id FROM tasks t
@@ -108,7 +100,6 @@ def mark_solved(user_id, task_id):
     conn.commit()
     conn.close()
 
-# --- Клавиатуры ---
 def main_keyboard():
     return ReplyKeyboardMarkup(
         keyboard=[[KeyboardButton(text="ОГЭ"), KeyboardButton(text="ЕГЭ")]],
@@ -130,15 +121,13 @@ def task_types_keyboard(subject_id):
     return ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True)
 
 def training_keyboard():
-    kb = InlineKeyboardMarkup(inline_keyboard=[
+    return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="📖 Решение", callback_data="solution")],
         [InlineKeyboardButton(text="📚 Теория", callback_data="theory")],
         [InlineKeyboardButton(text="🔄 Ещё такое же", callback_data="more")],
         [InlineKeyboardButton(text="🔙 Назад к заданиям", callback_data="back_types")]
     ])
-    return kb
 
-# --- Обработчики ---
 @dp.message(Command("start"))
 async def start_cmd(message: types.Message, state: FSMContext):
     await state.set_state(Form.MAIN)
@@ -161,14 +150,12 @@ async def back_to_main_from_any(message: types.Message, state: FSMContext):
     await state.set_state(Form.MAIN)
     await message.answer("Главное меню:", reply_markup=main_keyboard())
 
-# Обработчик выбора предмета
 @dp.message(StateFilter(Form.SUBJECT))
 async def handle_subject(message: types.Message, state: FSMContext):
     if message.text == "🔙 Главное меню":
         await state.set_state(Form.MAIN)
         await message.answer("Главное меню:", reply_markup=main_keyboard())
         return
-    # проверим, что выбранный текст соответствует названию предмета
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
     data = await state.get_data()
@@ -187,7 +174,6 @@ async def handle_subject(message: types.Message, state: FSMContext):
         reply_markup=task_types_keyboard(subject_id)
     )
 
-# Обработчик выбора номера задания
 @dp.message(StateFilter(Form.TASK_TYPE))
 async def handle_task_type(message: types.Message, state: FSMContext):
     if message.text == "🔙 Назад к предметам":
@@ -200,7 +186,6 @@ async def handle_task_type(message: types.Message, state: FSMContext):
         await state.set_state(Form.MAIN)
         await message.answer("Главное меню:", reply_markup=main_keyboard())
         return
-    # парсим номер задания из текста "Задание 1"
     try:
         num = int(message.text.split()[1])
     except:
@@ -221,18 +206,15 @@ async def handle_task_type(message: types.Message, state: FSMContext):
     await state.set_state(Form.TRAINING)
     await show_task(message, state, task_type_id)
 
-# Функция показа задания
 async def show_task(message: types.Message, state: FSMContext, task_type_id=None):
     if task_type_id is None:
         data = await state.get_data()
         task_type_id = data.get('task_type_id')
     user_id = message.from_user.id
-    # Получаем список нерешённых заданий этого типа
     unsolved = get_unsolved_tasks(user_id, task_type_id)
     if unsolved:
         task_id = random.choice(unsolved)
     else:
-        # все задания решены — берём любое из этого типа (повторно)
         conn = sqlite3.connect('bot_database.db')
         c = conn.cursor()
         c.execute("SELECT id FROM tasks WHERE task_type_id = ?", (task_type_id,))
@@ -243,17 +225,31 @@ async def show_task(message: types.Message, state: FSMContext, task_type_id=None
             return
         task_id = random.choice(rows)[0]
         await message.answer("✅ Ты решил все задания этого типа! Повторяем пройденное.")
-    # Получаем текст задания
     task = get_task_by_type(task_type_id)
     if not task:
         await message.answer("Задание не найдено.")
         return
     task_id_db, condition, solution, answer, theory = task
     await state.update_data(current_task_id=task_id_db, current_solution=solution, current_theory=theory)
+    # Удаляем старую Reply-клавиатуру
+    await message.answer("📝", reply_markup=ReplyKeyboardRemove())
+    # Отправляем задание с инлайн-кнопками
     text = f"📝 Задание:\n{condition}"
     await message.answer(text, reply_markup=training_keyboard())
 
-# Callback-обработчики для кнопок
+@dp.message(StateFilter(Form.TRAINING))
+async def handle_training_text(message: types.Message, state: FSMContext):
+    if message.text == "🔙 Назад к предметам":
+        data = await state.get_data()
+        exam_type = data.get('exam_type')
+        await state.set_state(Form.SUBJECT)
+        await message.answer("Выбери предмет:", reply_markup=subjects_keyboard(exam_type))
+    elif message.text == "🔙 Главное меню":
+        await state.set_state(Form.MAIN)
+        await message.answer("Главное меню:", reply_markup=main_keyboard())
+    else:
+        await message.answer("Используйте кнопки под сообщением.")
+
 @dp.callback_query(lambda c: c.data in ["solution", "theory", "more", "back_types"])
 async def handle_callback(callback: types.CallbackQuery, state: FSMContext):
     await callback.answer()
@@ -265,18 +261,15 @@ async def handle_callback(callback: types.CallbackQuery, state: FSMContext):
         th = data.get('current_theory', 'Теория не найдена.')
         await callback.message.answer(f"📚 Теория:\n{th}")
     elif callback.data == "more":
-        # отмечаем текущее задание как решённое
         task_id = data.get('current_task_id')
         if task_id:
             mark_solved(callback.from_user.id, task_id)
-        # показываем новое задание того же типа
         await show_task(callback.message, state)
     elif callback.data == "back_types":
         await state.set_state(Form.TASK_TYPE)
         subject_id = data.get('subject_id')
         await callback.message.answer("Выбери номер задания:", reply_markup=task_types_keyboard(subject_id))
 
-# Запуск
 async def main():
     await dp.start_polling(bot, skip_updates=True)
 
