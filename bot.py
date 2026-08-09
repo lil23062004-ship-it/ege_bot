@@ -19,12 +19,12 @@ dp = Dispatcher(storage=storage)
 class Form(StatesGroup):
     MAIN = State()
     SUBJECT = State()
-    TASK_TYPE = State()
-    SUBTASK = State()
-    TRAINING = State()
-    SOLVING = State()
+    TASK_TYPE = State()      # выбрали номер, показываем теорию и список подтем
+    SUBTASK = State()        # выбрали подтему, показываем задание
+    TRAINING = State()       # режим просмотра задания (кнопки)
+    SOLVING = State()        # режим ввода ответа
 
-# --- База данных: полная структура для математики ОГЭ ---
+# --- База данных с обновлённой структурой ---
 def init_db():
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
@@ -33,14 +33,14 @@ def init_db():
     c.execute('''CREATE TABLE IF NOT EXISTS subjects (
         id INTEGER PRIMARY KEY, name TEXT, exam_type TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS task_types (
-        id INTEGER PRIMARY KEY, subject_id INTEGER, number INTEGER, description TEXT,
+        id INTEGER PRIMARY KEY, subject_id INTEGER, number INTEGER, description TEXT, theory TEXT,
         FOREIGN KEY(subject_id) REFERENCES subjects(id))''')
     c.execute('''CREATE TABLE IF NOT EXISTS subtask_types (
         id INTEGER PRIMARY KEY, task_type_id INTEGER, name TEXT,
         FOREIGN KEY(task_type_id) REFERENCES task_types(id))''')
     c.execute('''CREATE TABLE IF NOT EXISTS tasks (
         id INTEGER PRIMARY KEY, subtask_type_id INTEGER, 
-        condition TEXT, solution TEXT, answer TEXT, theory TEXT, video_url TEXT,
+        condition TEXT, solution TEXT, answer TEXT, theory TEXT, video_url TEXT, solution_image TEXT,
         FOREIGN KEY(subtask_type_id) REFERENCES subtask_types(id))''')
     c.execute('''CREATE TABLE IF NOT EXISTS user_progress (
         user_id INTEGER, task_id INTEGER, 
@@ -59,36 +59,36 @@ def init_db():
     # Проверяем, есть ли задания для математики ОГЭ (subject_id=1)
     c.execute("SELECT COUNT(*) FROM tasks WHERE subtask_type_id IN (SELECT id FROM subtask_types WHERE task_type_id IN (SELECT id FROM task_types WHERE subject_id=1))")
     if c.fetchone()[0] == 0:
-        # Создаём все 25 номеров для математики ОГЭ
-        task_descriptions = [
-            (1, "Числа и вычисления"),
-            (2, "Степени и корни"),
-            (3, "Уравнения"),
-            (4, "Системы уравнений"),
-            (5, "Прогрессии"),
-            (6, "Преобразование выражений"),
-            (7, "Функции"),
-            (8, "Статистика"),
-            (9, "Текстовые задачи"),
-            (10, "Геометрия: треугольники"),
-            (11, "Геометрия: окружность"),
-            (12, "Геометрия: четырёхугольники"),
-            (13, "Геометрия: площади"),
-            (14, "Геометрия: векторы"),
-            (15, "Неравенства"),
-            (16, "Сложные вычисления"),
-            (17, "Проценты"),
-            (18, "Смеси"),
-            (19, "Работа"),
-            (20, "Движение"),
-            (21, "Прогрессии (практика)"),
-            (22, "Параметры"),
-            (23, "Построения"),
-            (24, "Доказательства"),
-            (25, "Комбинированные")
+        # Создаём все 25 номеров для математики ОГЭ с теорией
+        task_data = [
+            (1, "Числа и вычисления", "Теория по числам и вычислениям (ОГЭ)"),
+            (2, "Степени и корни", "Теория по степеням и корням"),
+            (3, "Уравнения", "Теория по уравнениям"),
+            (4, "Системы уравнений", "Теория по системам"),
+            (5, "Прогрессии", "Теория по прогрессиям"),
+            (6, "Преобразование выражений", "Теория по преобразованиям"),
+            (7, "Функции", "Теория по функциям"),
+            (8, "Статистика", "Теория по статистике"),
+            (9, "Текстовые задачи", "Теория по текстовым задачам"),
+            (10, "Геометрия: треугольники", "Теория по треугольникам"),
+            (11, "Геометрия: окружность", "Теория по окружности"),
+            (12, "Геометрия: четырёхугольники", "Теория по четырёхугольникам"),
+            (13, "Геометрия: площади", "Теория по площадям"),
+            (14, "Геометрия: векторы", "Теория по векторам"),
+            (15, "Неравенства", "Теория по неравенствам"),
+            (16, "Сложные вычисления", "Теория по сложным вычислениям"),
+            (17, "Проценты", "Теория по процентам"),
+            (18, "Смеси", "Теория по смесям"),
+            (19, "Работа", "Теория по задачам на работу"),
+            (20, "Движение", "Теория по задачам на движение"),
+            (21, "Прогрессии (практика)", "Теория по прогрессиям (практика)"),
+            (22, "Параметры", "Теория по параметрам"),
+            (23, "Построения", "Теория по построениям"),
+            (24, "Доказательства", "Теория по доказательствам"),
+            (25, "Комбинированные", "Теория по комбинированным задачам")
         ]
-        for num, desc in task_descriptions:
-            c.execute("INSERT INTO task_types (subject_id, number, description) VALUES (?, ?, ?)", (1, num, desc))
+        for num, desc, theory in task_data:
+            c.execute("INSERT INTO task_types (subject_id, number, description, theory) VALUES (?, ?, ?, ?)", (1, num, desc, theory))
         
         # Для каждого номера создаём подтип "Основной"
         c.execute("SELECT id FROM task_types WHERE subject_id=1")
@@ -102,13 +102,14 @@ def init_db():
         subtask_ids = c.fetchall()
         for sid in subtask_ids:
             sid = sid[0]
-            c.execute("INSERT INTO tasks (subtask_type_id, condition, solution, answer, theory, video_url) VALUES (?, ?, ?, ?, ?, ?)",
+            c.execute("INSERT INTO tasks (subtask_type_id, condition, solution, answer, theory, video_url, solution_image) VALUES (?, ?, ?, ?, ?, ?, ?)",
                       (sid, 
                        f"Условие задания (заглушка) для подтипа {sid}", 
                        "Решение: подставьте значения...", 
                        "42", 
-                       "Теория по теме", 
-                       "https://youtu.be/example"))
+                       "Дополнительная теория по заданию", 
+                       "https://youtu.be/example", 
+                       "https://example.com/photo.jpg"))
         conn.commit()
     conn.close()
 
@@ -126,7 +127,7 @@ def get_subjects(exam_type):
 def get_task_types(subject_id):
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
-    c.execute("SELECT id, number, description FROM task_types WHERE subject_id = ? ORDER BY number", (subject_id,))
+    c.execute("SELECT id, number, description, theory FROM task_types WHERE subject_id = ? ORDER BY number", (subject_id,))
     rows = c.fetchall()
     conn.close()
     return rows
@@ -142,7 +143,7 @@ def get_subtask_types(task_type_id):
 def get_tasks_by_subtask(subtask_type_id):
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
-    c.execute("SELECT id, condition, solution, answer, theory, video_url FROM tasks WHERE subtask_type_id = ?", (subtask_type_id,))
+    c.execute("SELECT id, condition, solution, answer, theory, video_url, solution_image FROM tasks WHERE subtask_type_id = ?", (subtask_type_id,))
     rows = c.fetchall()
     conn.close()
     return rows
@@ -150,7 +151,7 @@ def get_tasks_by_subtask(subtask_type_id):
 def get_task_data(task_id):
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
-    c.execute("SELECT condition, solution, answer, theory, video_url FROM tasks WHERE id=?", (task_id,))
+    c.execute("SELECT condition, solution, answer, theory, video_url, solution_image FROM tasks WHERE id=?", (task_id,))
     row = c.fetchone()
     conn.close()
     return row
@@ -196,7 +197,7 @@ def subjects_keyboard(exam_type):
 
 def task_types_keyboard(subject_id):
     kb = []
-    for tt_id, num, desc in get_task_types(subject_id):
+    for tt_id, num, desc, theory in get_task_types(subject_id):
         kb.append([KeyboardButton(text=f"Задание {num}")])
     kb.append([KeyboardButton(text="🔙 Назад к предметам")])
     return ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True)
@@ -210,20 +211,21 @@ def subtask_types_keyboard(task_type_id):
 
 def training_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="📚 Теория", callback_data="theory")],
         [InlineKeyboardButton(text="✏️ Решать", callback_data="solve")],
         [InlineKeyboardButton(text="🎥 Видеоразбор", callback_data="video")],
+        [InlineKeyboardButton(text="📷 Решение (фото)", callback_data="solution_image")],
         [InlineKeyboardButton(text="🔄 Ещё такое же", callback_data="more")],
-        [InlineKeyboardButton(text="🔙 Назад к заданиям", callback_data="back_to_task_types")],
+        [InlineKeyboardButton(text="🔙 Назад к темам", callback_data="back_to_subtasks")],
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="main_menu")]
     ])
 
 def after_solve_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🔄 Ещё такое же", callback_data="more")],
-        [InlineKeyboardButton(text="📖 Показать решение", callback_data="solution")],
+        [InlineKeyboardButton(text="📖 Показать решение (текст)", callback_data="solution")],
         [InlineKeyboardButton(text="🎥 Видеоразбор", callback_data="video")],
-        [InlineKeyboardButton(text="🔙 Назад к заданиям", callback_data="back_to_task_types")],
+        [InlineKeyboardButton(text="📷 Решение (фото)", callback_data="solution_image")],
+        [InlineKeyboardButton(text="🔙 Назад к темам", callback_data="back_to_subtasks")],
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="main_menu")]
     ])
 
@@ -290,23 +292,27 @@ async def handle_task_type(message: types.Message, state: FSMContext):
     subject_id = data.get('subject_id')
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
-    c.execute("SELECT id FROM task_types WHERE subject_id = ? AND number = ?", (subject_id, num))
+    c.execute("SELECT id, theory FROM task_types WHERE subject_id = ? AND number = ?", (subject_id, num))
     row = c.fetchone()
     conn.close()
     if not row:
         await message.answer("Такого задания нет. Выбери из списка.")
         return
-    task_type_id = row[0]
+    task_type_id, theory = row
     await state.update_data(task_type_id=task_type_id)
+    # Показываем теорию по номеру и список подтем
+    await message.answer(f"📚 Теория по заданию {num}:\n{theory}")
     subtasks = get_subtask_types(task_type_id)
     if len(subtasks) == 1:
+        # Если подтема одна, сразу переходим к ней
         subtask_id = subtasks[0][0]
         await state.update_data(subtask_type_id=subtask_id)
         await state.set_state(Form.TRAINING)
         await show_task(message, state, subtask_id)
     else:
+        # Показываем выбор подтемы
         await state.set_state(Form.SUBTASK)
-        await message.answer("Выбери подтип задания:", reply_markup=subtask_types_keyboard(task_type_id))
+        await message.answer("Выбери подтему:", reply_markup=subtask_types_keyboard(task_type_id))
 
 @dp.message(StateFilter(Form.SUBTASK))
 async def handle_subtask(message: types.Message, state: FSMContext):
@@ -329,7 +335,7 @@ async def handle_subtask(message: types.Message, state: FSMContext):
             selected = st_id
             break
     if not selected:
-        await message.answer("Выбери подтип из списка кнопками.")
+        await message.answer("Выбери подтему из списка кнопками.")
         return
     await state.update_data(subtask_type_id=selected)
     await state.set_state(Form.TRAINING)
@@ -354,8 +360,8 @@ async def show_task(message: types.Message, state: FSMContext, subtask_type_id=N
     if not task_data:
         await message.answer("Задание не найдено.")
         return
-    condition, solution, answer, theory, video_url = task_data
-    await state.update_data(current_task_id=task_id, current_solution=solution, current_theory=theory, current_video=video_url, current_answer=answer)
+    condition, solution, answer, theory, video_url, solution_image = task_data
+    await state.update_data(current_task_id=task_id, current_solution=solution, current_theory=theory, current_video=video_url, current_answer=answer, current_solution_image=solution_image)
     await message.answer("📝", reply_markup=ReplyKeyboardRemove())
     text = f"📝 Задание:\n{condition}"
     await message.answer(text, reply_markup=training_keyboard())
@@ -368,26 +374,26 @@ async def handle_training_text(message: types.Message, state: FSMContext):
     else:
         await message.answer("Используйте кнопки под сообщением.")
 
-@dp.callback_query(lambda c: c.data in ["theory", "solve", "video", "more", "back_to_task_types", "main_menu", "solution"])
+@dp.callback_query(lambda c: c.data in ["solve", "video", "solution_image", "more", "back_to_subtasks", "main_menu", "solution"])
 async def handle_callback(callback: types.CallbackQuery, state: FSMContext):
     await callback.answer()
     data = await state.get_data()
     task_id = data.get('current_task_id')
     subtask_id = data.get('subtask_type_id')
 
-    if callback.data == "theory":
-        theory = data.get('current_theory')
-        if theory:
-            await callback.message.answer(f"📚 Теория:\n{theory}")
-        else:
-            await callback.message.answer("Теория по этому заданию пока не добавлена.")
-
-    elif callback.data == "video":
+    if callback.data == "video":
         video = data.get('current_video')
         if video:
             await callback.message.answer(f"🎥 Видеоразбор:\n{video}")
         else:
             await callback.message.answer("Видеоразбор по этому заданию пока не добавлен.")
+
+    elif callback.data == "solution_image":
+        img = data.get('current_solution_image')
+        if img:
+            await callback.message.answer_photo(photo=img, caption="📷 Решение (фото)")
+        else:
+            await callback.message.answer("Фото решения пока не добавлено.")
 
     elif callback.data == "solve":
         await state.set_state(Form.SOLVING)
@@ -396,7 +402,7 @@ async def handle_callback(callback: types.CallbackQuery, state: FSMContext):
     elif callback.data == "solution":
         solution = data.get('current_solution')
         if solution:
-            await callback.message.answer(f"📖 Решение:\n{solution}")
+            await callback.message.answer(f"📖 Решение (текст):\n{solution}")
         else:
             await callback.message.answer("Решение не найдено.")
 
@@ -406,16 +412,11 @@ async def handle_callback(callback: types.CallbackQuery, state: FSMContext):
         if subtask_id:
             await show_task(callback.message, state, subtask_id)
 
-    elif callback.data == "back_to_task_types":
+    elif callback.data == "back_to_subtasks":
         task_type_id = data.get('task_type_id')
-        subject_id = data.get('subject_id')
-        subtasks = get_subtask_types(task_type_id)
-        if len(subtasks) == 1:
-            await state.set_state(Form.TASK_TYPE)
-            await callback.message.answer("Выбери номер задания:", reply_markup=task_types_keyboard(subject_id))
-        else:
+        if task_type_id:
             await state.set_state(Form.SUBTASK)
-            await callback.message.answer("Выбери подтип задания:", reply_markup=subtask_types_keyboard(task_type_id))
+            await callback.message.answer("Выбери подтему:", reply_markup=subtask_types_keyboard(task_type_id))
 
     elif callback.data == "main_menu":
         await state.set_state(Form.MAIN)
