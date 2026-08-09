@@ -4,27 +4,42 @@ from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
+from flask import Flask
 import asyncio
 import os
 import sqlite3
 import random
+import threading
 
-TOKEN = os.getenv("token") or "8943162754:AAE4-orBjLErOKcNeYfrlGFXOvYB72G8f0M"
+# ===== ТОКЕН =====
+TOKEN = os.getenv("token") or "8943162754:AAE4-orBjLErOKcNeYfrlGFXOvYB72G8f0M"  # Замените на свой токен, если запускаете локально
 
+# ===== Flask для Render =====
+app = Flask(__name__)
+
+@app.route('/')
+@app.route('/health')
+def health():
+    return "OK", 200
+
+def run_flask():
+    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 8080)))
+
+# ===== Инициализация бота =====
 storage = MemoryStorage()
 bot = Bot(token=TOKEN, base_url="https://telegram-bot-api.mia.ec/bot")
 dp = Dispatcher(storage=storage)
 
-# --- Состояния ---
+# ===== Состояния FSM =====
 class Form(StatesGroup):
-    MAIN = State()
-    SUBJECT = State()
-    TASK_TYPE = State()      # выбрали номер, показываем теорию и список подтем
-    SUBTASK = State()        # выбрали подтему, показываем задание
-    TRAINING = State()       # режим просмотра задания (кнопки)
-    SOLVING = State()        # режим ввода ответа
+    MAIN = State()          # выбор ОГЭ/ЕГЭ
+    SUBJECT = State()       # выбор предмета
+    TASK_TYPE = State()     # выбор номера задания
+    SUBTASK = State()       # выбор подтемы
+    TRAINING = State()      # просмотр задания
+    SOLVING = State()       # ввод ответа
 
-# --- База данных с обновлённой структурой ---
+# ===== База данных =====
 def init_db():
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
@@ -61,61 +76,62 @@ def init_db():
     if c.fetchone()[0] == 0:
         # Создаём все 25 номеров для математики ОГЭ с теорией
         task_data = [
-            (1, "Числа и вычисления", "Теория по числам и вычислениям (ОГЭ)"),
-            (2, "Степени и корни", "Теория по степеням и корням"),
-            (3, "Уравнения", "Теория по уравнениям"),
-            (4, "Системы уравнений", "Теория по системам"),
-            (5, "Прогрессии", "Теория по прогрессиям"),
-            (6, "Преобразование выражений", "Теория по преобразованиям"),
-            (7, "Функции", "Теория по функциям"),
-            (8, "Статистика", "Теория по статистике"),
-            (9, "Текстовые задачи", "Теория по текстовым задачам"),
-            (10, "Геометрия: треугольники", "Теория по треугольникам"),
-            (11, "Геометрия: окружность", "Теория по окружности"),
-            (12, "Геометрия: четырёхугольники", "Теория по четырёхугольникам"),
-            (13, "Геометрия: площади", "Теория по площадям"),
-            (14, "Геометрия: векторы", "Теория по векторам"),
-            (15, "Неравенства", "Теория по неравенствам"),
-            (16, "Сложные вычисления", "Теория по сложным вычислениям"),
-            (17, "Проценты", "Теория по процентам"),
-            (18, "Смеси", "Теория по смесям"),
-            (19, "Работа", "Теория по задачам на работу"),
-            (20, "Движение", "Теория по задачам на движение"),
-            (21, "Прогрессии (практика)", "Теория по прогрессиям (практика)"),
-            (22, "Параметры", "Теория по параметрам"),
-            (23, "Построения", "Теория по построениям"),
-            (24, "Доказательства", "Теория по доказательствам"),
-            (25, "Комбинированные", "Теория по комбинированным задачам")
+            (1, "Числа и вычисления", "Теория по числам и вычислениям (ОГЭ) – замените на реальную теорию."),
+            (2, "Степени и корни", "Теория по степеням и корням – замените."),
+            (3, "Уравнения", "Теория по уравнениям – замените."),
+            (4, "Системы уравнений", "Теория по системам – замените."),
+            (5, "Прогрессии", "Теория по прогрессиям – замените."),
+            (6, "Преобразование выражений", "Теория по преобразованиям – замените."),
+            (7, "Функции", "Теория по функциям – замените."),
+            (8, "Статистика", "Теория по статистике – замените."),
+            (9, "Текстовые задачи", "Теория по текстовым задачам – замените."),
+            (10, "Геометрия: треугольники", "Теория по треугольникам – замените."),
+            (11, "Геометрия: окружность", "Теория по окружности – замените."),
+            (12, "Геометрия: четырёхугольники", "Теория по четырёхугольникам – замените."),
+            (13, "Геометрия: площади", "Теория по площадям – замените."),
+            (14, "Геометрия: векторы", "Теория по векторам – замените."),
+            (15, "Неравенства", "Теория по неравенствам – замените."),
+            (16, "Сложные вычисления", "Теория по сложным вычислениям – замените."),
+            (17, "Проценты", "Теория по процентам – замените."),
+            (18, "Смеси", "Теория по смесям – замените."),
+            (19, "Работа", "Теория по задачам на работу – замените."),
+            (20, "Движение", "Теория по задачам на движение – замените."),
+            (21, "Прогрессии (практика)", "Теория по прогрессиям (практика) – замените."),
+            (22, "Параметры", "Теория по параметрам – замените."),
+            (23, "Построения", "Теория по построениям – замените."),
+            (24, "Доказательства", "Теория по доказательствам – замените."),
+            (25, "Комбинированные", "Теория по комбинированным задачам – замените.")
         ]
         for num, desc, theory in task_data:
             c.execute("INSERT INTO task_types (subject_id, number, description, theory) VALUES (?, ?, ?, ?)", (1, num, desc, theory))
         
-        # Для каждого номера создаём подтип "Основной"
+        # Для каждого номера создаём один подтип "Основной" (вы можете добавить больше подтем)
         c.execute("SELECT id FROM task_types WHERE subject_id=1")
         task_ids = c.fetchall()
         for tid in task_ids:
             tid = tid[0]
             c.execute("INSERT INTO subtask_types (task_type_id, name) VALUES (?, ?)", (tid, "Основной"))
         
-        # Для каждого подтипа создаём тестовое задание
+        # Для каждого подтипа создаём тестовое задание (заглушка)
         c.execute("SELECT id FROM subtask_types")
         subtask_ids = c.fetchall()
         for sid in subtask_ids:
             sid = sid[0]
             c.execute("INSERT INTO tasks (subtask_type_id, condition, solution, answer, theory, video_url, solution_image) VALUES (?, ?, ?, ?, ?, ?, ?)",
                       (sid, 
-                       f"Условие задания (заглушка) для подтипа {sid}", 
-                       "Решение: подставьте значения...", 
-                       "42", 
-                       "Дополнительная теория по заданию", 
-                       "https://youtu.be/example", 
-                       "https://example.com/photo.jpg"))
+                       f"Условие задания (заглушка) для подтипа {sid}. Замените на реальное задание.", 
+                       "Решение: подставьте значения... (замените)", 
+                       "42",  # правильный ответ (заглушка)
+                       "Дополнительная теория по заданию (замените)", 
+                       "https://youtu.be/example",  # ссылка на видео (замените)
+                       "https://example.com/photo.jpg"  # ссылка на фото решения (замените)
+                       ))
         conn.commit()
     conn.close()
 
 init_db()
 
-# --- Функции БД ---
+# ===== Функции БД =====
 def get_subjects(exam_type):
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
@@ -181,7 +197,7 @@ def mark_solved(user_id, task_id, correct=False):
     conn.commit()
     conn.close()
 
-# --- Клавиатуры ---
+# ===== Клавиатуры =====
 def main_keyboard():
     return ReplyKeyboardMarkup(
         keyboard=[[KeyboardButton(text="ОГЭ"), KeyboardButton(text="ЕГЭ")]],
@@ -229,7 +245,7 @@ def after_solve_keyboard():
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="main_menu")]
     ])
 
-# --- Обработчики ---
+# ===== Обработчики =====
 @dp.message(Command("start"))
 async def start_cmd(message: types.Message, state: FSMContext):
     await state.set_state(Form.MAIN)
@@ -361,7 +377,14 @@ async def show_task(message: types.Message, state: FSMContext, subtask_type_id=N
         await message.answer("Задание не найдено.")
         return
     condition, solution, answer, theory, video_url, solution_image = task_data
-    await state.update_data(current_task_id=task_id, current_solution=solution, current_theory=theory, current_video=video_url, current_answer=answer, current_solution_image=solution_image)
+    await state.update_data(
+        current_task_id=task_id,
+        current_solution=solution,
+        current_theory=theory,
+        current_video=video_url,
+        current_answer=answer,
+        current_solution_image=solution_image
+    )
     await message.answer("📝", reply_markup=ReplyKeyboardRemove())
     text = f"📝 Задание:\n{condition}"
     await message.answer(text, reply_markup=training_keyboard())
@@ -428,6 +451,7 @@ async def handle_solve(message: types.Message, state: FSMContext):
     task_id = data.get('current_task_id')
     correct_answer = data.get('current_answer')
     user_answer = message.text.strip()
+    # Простое сравнение (можно улучшить)
     is_correct = user_answer.lower() == correct_answer.lower()
     mark_solved(message.from_user.id, task_id, is_correct)
     if is_correct:
@@ -437,8 +461,13 @@ async def handle_solve(message: types.Message, state: FSMContext):
     await state.set_state(Form.TRAINING)
     await message.answer("Что дальше?", reply_markup=after_solve_keyboard())
 
+# ===== Запуск =====
 async def main():
     await dp.start_polling(bot, skip_updates=True)
 
 if __name__ == "__main__":
+    # Запускаем Flask в отдельном потоке (для Render)
+    flask_thread = threading.Thread(target=run_flask, daemon=True)
+    flask_thread.start()
+    # Запускаем бота
     asyncio.run(main())
