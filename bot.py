@@ -11,10 +11,9 @@ import sqlite3
 import random
 import threading
 
-# ===== ТОКЕН =====
 TOKEN = os.getenv("token") or "8943162754:AAE4-orBjLErOKcNeYfrlGFXOvYB72G8f0M"
 
-# ===== Flask для Render =====
+# Flask для Render
 app = Flask(__name__)
 
 @app.route('/')
@@ -25,12 +24,11 @@ def health():
 def run_flask():
     app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 8080)))
 
-# ===== Инициализация бота =====
 storage = MemoryStorage()
 bot = Bot(token=TOKEN, base_url="https://telegram-bot-api.mia.ec/bot")
 dp = Dispatcher(storage=storage)
 
-# ===== Состояния FSM =====
+# Состояния FSM
 class Form(StatesGroup):
     MAIN = State()
     SUBJECT = State()
@@ -39,12 +37,12 @@ class Form(StatesGroup):
     TRAINING = State()
     SOLVING = State()
 
-# ===== База данных (обновлённая структура) =====
+# ===== БАЗА ДАННЫХ =====
 def init_db():
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
     
-    # Таблицы (без изменений)
+    # Таблицы
     c.execute('''CREATE TABLE IF NOT EXISTS subjects (
         id INTEGER PRIMARY KEY, name TEXT, exam_type TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS task_types (
@@ -62,7 +60,7 @@ def init_db():
         solved BOOLEAN DEFAULT 0, correct BOOLEAN DEFAULT 0, attempts INTEGER DEFAULT 0,
         PRIMARY KEY (user_id, task_id))''')
 
-    # Добавляем предметы, если их нет
+    # Заполняем предметы
     c.execute("SELECT COUNT(*) FROM subjects")
     if c.fetchone()[0] == 0:
         subjects = [
@@ -74,86 +72,189 @@ def init_db():
     # Проверяем, есть ли задания для математики ОГЭ (subject_id=1)
     c.execute("SELECT COUNT(*) FROM tasks WHERE subtask_type_id IN (SELECT id FROM subtask_types WHERE task_type_id IN (SELECT id FROM task_types WHERE subject_id=1))")
     if c.fetchone()[0] == 0:
-        # --- 1. Группа заданий 1–5 (практико-ориентированные) ---
-        # Создаём task_type для группы 1-5 с номером 0
-        c.execute("INSERT INTO task_types (subject_id, number, description, theory) VALUES (?, ?, ?, ?)",
-                  (1, 0, "Задания 1–5", "Общая теория по практико-ориентированным задачам (чтение текста, таблицы, проценты, схемы)."))
-        
-        # Получаем id этой группы
-        c.execute("SELECT id FROM task_types WHERE subject_id=1 AND number=0")
-        group_id = c.fetchone()[0]
-        
-        # Создаём подтемы для заданий 1–5 (как в вашем списке)
-        subtopics_1_5 = [
-            "Чтение и интерпретация текста",
-            "Работа с таблицами и тарифами",
-            "Проценты и доли в реальных задачах",
-            "Округление и оценка результата",
-            "Работа со схемами/планами (если в варианте)"
+        # Определяем номера и их теорию (заглушки)
+        task_numbers_with_theory = [
+            (0, "Задания 1–5", "Теория по практико-ориентированным задачам (чтение текста, таблицы, проценты, схемы)."),
+            (6, "Числа и вычисления", "Теория по числам и вычислениям (дроби, степени, корни, порядок действий)."),
+            (7, "Числовые неравенства и координатная прямая", "Теория по сравнению чисел, координатной прямой, свойствам неравенств."),
+            (8, "Числа, вычисления и алгебраические выражения", "Теория по стандартному виду, степеням, преобразованиям, формулам сокращённого умножения."),
+            (9, "Уравнения и системы уравнений", "Теория по линейным, квадратным, дробно-рациональным уравнениям и системам."),
+            (10, "Статистика и вероятность", "Теория по вероятности, событиям, диаграммам, средним значениям."),
+            (11, "Графики функций", "Теория по линейным, квадратичным, обратным функциям, чтению графиков."),
+            (12, "Расчёты по формулам", "Теория по подстановке в формулы, выражению переменных, единицам измерения."),
+            (13, "Неравенства и системы неравенств", "Теория по линейным, квадратным неравенствам, методу интервалов."),
+            (14, "Прогрессии", "Теория по арифметической и геометрической прогрессиям, суммам, текстовым задачам."),
+            (15, "Треугольники, четырёхугольники, многоугольники", "Теория по свойствам треугольников, параллелограммов, трапеций, теореме Пифагора."),
+            (16, "Окружность, круг и их элементы", "Теория по хордам, касательным, углам, вписанным/описанным окружностям."),
+            (17, "Площади фигур", "Теория по площадям треугольника, параллелограмма, трапеции, круга."),
+            (18, "Фигуры на квадратной решётке", "Теория по вычислению площадей по клеткам, длин отрезков, построению."),
+            (19, "Анализ геометрических высказываний", "Теория по верным/неверным утверждениям о треугольниках, четырёхугольниках, окружностях."),
+            (20, "Алгебраические выражения, уравнения, неравенства (повышенный уровень)", "Теория по сложным преобразованиям, уравнениям и неравенствам повышенной сложности."),
+            (21, "Текстовые задачи", "Теория по задачам на движение, работу, проценты, смеси, составление уравнений."),
+            (22, "Функции и их свойства, графики", "Теория по кусочным функциям, чтению свойств, графикам с параметром."),
+            (23, "Геометрическая задача на вычисление", "Теория по вычислениям в треугольниках, четырёхугольниках, окружностях."),
+            (24, "Геометрическая задача на доказательство", "Теория по доказательствам через признаки равенства/подобия."),
+            (25, "Геометрическая задача повышенной сложности", "Теория по комбинированным фигурам, дополнительным построениям.")
         ]
-        for name in subtopics_1_5:
-            c.execute("INSERT INTO subtask_types (task_type_id, name) VALUES (?, ?)", (group_id, name))
-        
-        # Добавляем тестовые задания для каждой подтемы (заглушки)
-        c.execute("SELECT id FROM subtask_types WHERE task_type_id=?", (group_id,))
-        subtask_ids = c.fetchall()
-        for sid in subtask_ids:
-            sid = sid[0]
-            c.execute("INSERT INTO tasks (subtask_type_id, condition, solution, answer, theory, video_url, solution_image) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                      (sid,
-                       f"Условие задания для подтемы {sid} (заглушка). Здесь будет общий текст и вопрос.",
-                       "Решение (заглушка)",
-                       "42",
-                       "Теория по этой подтеме (заглушка)",
-                       "https://youtu.be/example",
-                       "https://example.com/photo.jpg"))
-        
-        # --- 2. Отдельные задания 6–25 ---
-        # Данные для номеров 6–25 (описание и теория)
-        task_data_6_25 = [
-            (6, "Числа и вычисления (сложение и вычитание дробей готово)", "Теория по числам и вычислениям"),
-            (7, "Числовые неравенства и координатная прямая", "Теория по неравенствам и координатной прямой"),
-            (8, "Числа, вычисления и алгебраические выражения", "Теория по алгебраическим выражениям"),
-            (9, "Уравнения и системы уравнений", "Теория по уравнениям"),
-            (10, "Статистика и вероятность", "Теория по статистике и вероятности"),
-            (11, "Графики функций", "Теория по графикам"),
-            (12, "Расчёты по формулам", "Теория по формулам"),
-            (13, "Неравенства и системы неравенств", "Теория по неравенствам"),
-            (14, "Прогрессии", "Теория по прогрессиям"),
-            (15, "Треугольники, четырёхугольники, многоугольники", "Теория по геометрии (треугольники и четырёхугольники)"),
-            (16, "Окружность, круг и их элементы", "Теория по окружности"),
-            (17, "Площади фигур", "Теория по площадям"),
-            (18, "Фигуры на квадратной решётке", "Теория по фигурам на решётке"),
-            (19, "Анализ геометрических высказываний", "Теория по анализу высказываний"),
-            (20, "Алгебраические выражения, уравнения, неравенства (повышенный уровень)", "Теория по алгебре повышенного уровня"),
-            (21, "Текстовые задачи", "Теория по текстовым задачам"),
-            (22, "Функции и их свойства, графики", "Теория по функциям"),
-            (23, "Геометрическая задача на вычисление", "Теория по геометрическим вычислениям"),
-            (24, "Геометрическая задача на доказательство", "Теория по геометрическим доказательствам"),
-            (25, "Геометрическая задача повышенной сложности", "Теория по геометрии повышенной сложности")
-        ]
-        for num, desc, theory in task_data_6_25:
+
+        # Сначала создаём task_type для номера 0 (группа 1-5) и для 6-25
+        for num, desc, theory in task_numbers_with_theory:
             c.execute("INSERT INTO task_types (subject_id, number, description, theory) VALUES (?, ?, ?, ?)",
                       (1, num, desc, theory))
-        
-        # Для каждого номера 6–25 создаём один подтип "Основной"
-        c.execute("SELECT id FROM task_types WHERE subject_id=1 AND number BETWEEN 6 AND 25")
-        task_ids_6_25 = c.fetchall()
-        for tid in task_ids_6_25:
-            tid = tid[0]
-            c.execute("INSERT INTO subtask_types (task_type_id, name) VALUES (?, ?)", (tid, "Основной"))
-        
-        # Для каждого подтипа (6–25) создаём тестовое задание
-        c.execute("SELECT id FROM subtask_types WHERE task_type_id IN (SELECT id FROM task_types WHERE subject_id=1 AND number BETWEEN 6 AND 25)")
-        subtask_ids_6_25 = c.fetchall()
-        for sid in subtask_ids_6_25:
+
+        # Определяем подтемы для каждого номера
+        subtopics = {
+            0: [  # Задания 1–5
+                "Чтение и интерпретация текста",
+                "Работа с таблицами и тарифами",
+                "Проценты и доли в реальных задачах",
+                "Округление и оценка результата",
+                "Работа со схемами/планами (если в варианте)"
+            ],
+            6: [
+                "Сложение и вычитание обыкновенных дробей ✅",
+                "Умножение и деление обыкновенных дробей",
+                "Действия с десятичными дробями",
+                "Смешанные числа и совместные действия",
+                "Действия со степенями и корнями (простые случаи)",
+                "Порядок действий в числовом выражении"
+            ],
+            7: [
+                "Сравнение чисел (дробей, корней, степеней)",
+                "Изображение чисел на координатной прямой",
+                "Свойства числовых неравенств",
+                "Оценка значения выражения по неравенствам"
+            ],
+            8: [
+                "Стандартный вид числа",
+                "Свойства степеней с целым показателем",
+                "Преобразование буквенных выражений",
+                "Формулы сокращённого умножения",
+                "Разложение на множители"
+            ],
+            9: [
+                "Линейные уравнения",
+                "Квадратные уравнения (дискриминант, теорема Виета)",
+                "Дробно-рациональные уравнения",
+                "Системы линейных уравнений",
+                "Системы «линейное + квадратное»"
+            ],
+            10: [
+                "Классическое определение вероятности",
+                "Вероятность противоположного события",
+                "Независимые события, правило умножения",
+                "Дерево случайного опыта",
+                "Диаграмма Эйлера для событий",
+                "Среднее, мода, медиана, размах"
+            ],
+            11: [
+                "Линейная функция и её график",
+                "Квадратичная функция (парабола), её свойства",
+                "Обратная пропорциональность (гипербола)",
+                "Определение функции по графику",
+                "Сопоставление графика и формулы"
+            ],
+            12: [
+                "Подстановка значений в формулу",
+                "Выражение одной переменной через другие",
+                "Формулы из геометрии/физики в текстовых задачах",
+                "Работа с единицами измерения"
+            ],
+            13: [
+                "Линейные неравенства",
+                "Квадратные неравенства (метод парабол)",
+                "Метод интервалов",
+                "Системы неравенств с одной переменной"
+            ],
+            14: [
+                "Арифметическая прогрессия: формула n-го члена",
+                "Арифметическая прогрессия: сумма первых n членов",
+                "Геометрическая прогрессия: формула n-го члена",
+                "Геометрическая прогрессия: сумма первых n членов",
+                "Текстовые задачи на прогрессии"
+            ],
+            15: [
+                "Свойства треугольников, признаки равенства",
+                "Средняя линия треугольника",
+                "Параллелограмм, прямоугольник, ромб, трапеция",
+                "Теорема Пифагора",
+                "Подобие треугольников"
+            ],
+            16: [
+                "Хорды, касательные, секущие",
+                "Центральные и вписанные углы",
+                "Вписанная и описанная окружность треугольника",
+                "Окружность, вписанная в четырёхугольник / описанная около него"
+            ],
+            17: [
+                "Площадь треугольника (в т.ч. через две стороны и угол)",
+                "Площадь параллелограмма и трапеции",
+                "Площадь круга и его частей",
+                "Соотношение площадей подобных фигур"
+            ],
+            18: [
+                "Площадь фигуры по клеткам (формула Пика / разбиение)",
+                "Длины отрезков и углы на решётке",
+                "Построение фигур с заданными свойствами на решётке"
+            ],
+            19: [
+                "Верные/неверные утверждения: треугольники",
+                "Верные/неверные утверждения: четырёхугольники",
+                "Верные/неверные утверждения: окружности"
+            ],
+            20: [
+                "Сложные преобразования выражений",
+                "Уравнения и системы повышенной сложности",
+                "Неравенства и системы повышенной сложности"
+            ],
+            21: [
+                "Задачи на движение (в т.ч. по воде)",
+                "Задачи на работу",
+                "Задачи на проценты, сплавы и смеси",
+                "Составление уравнения по условию"
+            ],
+            22: [
+                "Построение графика кусочной/составной функции",
+                "Чтение свойств функции по графику",
+                "Графики с параметром"
+            ],
+            23: [
+                "Вычисления в треугольниках (повышенный уровень)",
+                "Вычисления в четырёхугольниках",
+                "Вычисления в окружностях"
+            ],
+            24: [
+                "Доказательства через признаки равенства/подобия",
+                "Доказательства свойств четырёхугольников",
+                "Доказательства свойств окружностей"
+            ],
+            25: [
+                "Комбинированные фигуры",
+                "Задачи с дополнительными построениями",
+                "Задачи на доказательство + вычисление"
+            ]
+        }
+
+        # Для каждого номера получаем его task_type_id и создаём подтипы
+        for num, subtopic_list in subtopics.items():
+            c.execute("SELECT id FROM task_types WHERE subject_id=1 AND number=?", (num,))
+            row = c.fetchone()
+            if row:
+                task_type_id = row[0]
+                for name in subtopic_list:
+                    c.execute("INSERT INTO subtask_types (task_type_id, name) VALUES (?, ?)", (task_type_id, name))
+
+        # Добавляем тестовые задания для каждого подтипа (заглушки)
+        c.execute("SELECT id FROM subtask_types")
+        all_subtask_ids = c.fetchall()
+        for sid in all_subtask_ids:
             sid = sid[0]
             c.execute("INSERT INTO tasks (subtask_type_id, condition, solution, answer, theory, video_url, solution_image) VALUES (?, ?, ?, ?, ?, ?, ?)",
                       (sid,
-                       f"Условие задания для подтипа {sid} (заглушка)",
+                       f"Условие задания для подтипа {sid} (заглушка). Замените на реальное задание.",
                        "Решение (заглушка)",
                        "42",
-                       "Теория по заданию (заглушка)",
+                       "Дополнительная теория по заданию (заглушка)",
                        "https://youtu.be/example",
                        "https://example.com/photo.jpg"))
         conn.commit()
@@ -161,7 +262,7 @@ def init_db():
 
 init_db()
 
-# ===== Функции БД (без изменений) =====
+# ===== Функции БД =====
 def get_subjects(exam_type):
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
@@ -173,7 +274,7 @@ def get_subjects(exam_type):
 def get_task_types(subject_id):
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
-    # Сортируем так, чтобы номер 0 (группа 1-5) шёл первым, затем 6,7,...
+    # Сортируем: сначала номер 0, затем 6,7,... 
     c.execute("SELECT id, number, description, theory FROM task_types WHERE subject_id = ? ORDER BY number", (subject_id,))
     rows = c.fetchall()
     conn.close()
@@ -228,7 +329,7 @@ def mark_solved(user_id, task_id, correct=False):
     conn.commit()
     conn.close()
 
-# ===== Клавиатуры (без изменений) =====
+# ===== КЛАВИАТУРЫ =====
 def main_keyboard():
     return ReplyKeyboardMarkup(
         keyboard=[[KeyboardButton(text="ОГЭ"), KeyboardButton(text="ЕГЭ")]],
@@ -245,7 +346,6 @@ def subjects_keyboard(exam_type):
 def task_types_keyboard(subject_id):
     kb = []
     for tt_id, num, desc, theory in get_task_types(subject_id):
-        # Для номера 0 показываем "Задания 1–5"
         if num == 0:
             label = "Задания 1–5"
         else:
@@ -258,6 +358,8 @@ def subtask_types_keyboard(task_type_id):
     kb = []
     for st_id, name in get_subtask_types(task_type_id):
         kb.append([KeyboardButton(text=name)])
+    # Добавляем кнопку "Теория" и "Назад"
+    kb.append([KeyboardButton(text="📚 Теория")])
     kb.append([KeyboardButton(text="🔙 Назад к заданиям")])
     return ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True)
 
@@ -281,7 +383,7 @@ def after_solve_keyboard():
         [InlineKeyboardButton(text="🏠 Главное меню", callback_data="main_menu")]
     ])
 
-# ===== Обработчики (без изменений) =====
+# ===== ОБРАБОТЧИКИ =====
 @dp.message(Command("start"))
 async def start_cmd(message: types.Message, state: FSMContext):
     await state.set_state(Form.MAIN)
@@ -336,7 +438,6 @@ async def handle_task_type(message: types.Message, state: FSMContext):
         await message.answer("Главное меню:", reply_markup=main_keyboard())
         return
 
-    # Определяем, какая кнопка нажата: "Задания 1–5" или "Задание X"
     label = message.text
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
@@ -360,20 +461,16 @@ async def handle_task_type(message: types.Message, state: FSMContext):
         return
     task_type_id, theory = row
     await state.update_data(task_type_id=task_type_id)
-    # Показываем теорию по номеру (для группы 1-5 – общая теория)
+    # Показываем теорию и список подтем
     if num == 0:
         await message.answer(f"📚 Теория по заданиям 1–5:\n{theory}")
     else:
         await message.answer(f"📚 Теория по заданию {num}:\n{theory}")
-    subtasks = get_subtask_types(task_type_id)
-    if len(subtasks) == 1:
-        subtask_id = subtasks[0][0]
-        await state.update_data(subtask_type_id=subtask_id)
-        await state.set_state(Form.TRAINING)
-        await show_task(message, state, subtask_id)
-    else:
-        await state.set_state(Form.SUBTASK)
-        await message.answer("Выбери подтему:", reply_markup=subtask_types_keyboard(task_type_id))
+    await state.set_state(Form.SUBTASK)
+    await message.answer(
+        "Выбери подтему или нажми «Теория», чтобы повторить:",
+        reply_markup=subtask_types_keyboard(task_type_id)
+    )
 
 @dp.message(StateFilter(Form.SUBTASK))
 async def handle_subtask(message: types.Message, state: FSMContext):
@@ -387,6 +484,26 @@ async def handle_subtask(message: types.Message, state: FSMContext):
         await state.set_state(Form.MAIN)
         await message.answer("Главное меню:", reply_markup=main_keyboard())
         return
+    if message.text == "📚 Теория":
+        # Повторно показываем теорию
+        data = await state.get_data()
+        task_type_id = data.get('task_type_id')
+        conn = sqlite3.connect('bot_database.db')
+        c = conn.cursor()
+        c.execute("SELECT number, theory FROM task_types WHERE id=?", (task_type_id,))
+        row = c.fetchone()
+        conn.close()
+        if row:
+            num, theory = row
+            if num == 0:
+                await message.answer(f"📚 Теория по заданиям 1–5:\n{theory}")
+            else:
+                await message.answer(f"📚 Теория по заданию {num}:\n{theory}")
+        else:
+            await message.answer("Теория не найдена.")
+        return
+
+    # Иначе выбираем подтему
     data = await state.get_data()
     task_type_id = data.get('task_type_id')
     subtasks = get_subtask_types(task_type_id)
@@ -484,7 +601,10 @@ async def handle_callback(callback: types.CallbackQuery, state: FSMContext):
         task_type_id = data.get('task_type_id')
         if task_type_id:
             await state.set_state(Form.SUBTASK)
-            await callback.message.answer("Выбери подтему:", reply_markup=subtask_types_keyboard(task_type_id))
+            await callback.message.answer(
+                "Выбери подтему или нажми «Теория»:",
+                reply_markup=subtask_types_keyboard(task_type_id)
+            )
 
     elif callback.data == "main_menu":
         await state.set_state(Form.MAIN)
