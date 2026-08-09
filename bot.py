@@ -42,7 +42,6 @@ def init_db():
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
     
-    # Таблицы
     c.execute('''CREATE TABLE IF NOT EXISTS subjects (
         id INTEGER PRIMARY KEY, name TEXT, exam_type TEXT)''')
     c.execute('''CREATE TABLE IF NOT EXISTS task_types (
@@ -60,7 +59,6 @@ def init_db():
         solved BOOLEAN DEFAULT 0, correct BOOLEAN DEFAULT 0, attempts INTEGER DEFAULT 0,
         PRIMARY KEY (user_id, task_id))''')
 
-    # Заполняем предметы
     c.execute("SELECT COUNT(*) FROM subjects")
     if c.fetchone()[0] == 0:
         subjects = [
@@ -69,10 +67,8 @@ def init_db():
         ]
         c.executemany("INSERT INTO subjects (id, name, exam_type) VALUES (?, ?, ?)", subjects)
 
-    # Проверяем, есть ли задания для математики ОГЭ (subject_id=1)
     c.execute("SELECT COUNT(*) FROM tasks WHERE subtask_type_id IN (SELECT id FROM subtask_types WHERE task_type_id IN (SELECT id FROM task_types WHERE subject_id=1))")
     if c.fetchone()[0] == 0:
-        # Определяем номера и их теорию (заглушки)
         task_numbers_with_theory = [
             (0, "Задания 1–5", "Теория по практико-ориентированным задачам (чтение текста, таблицы, проценты, схемы)."),
             (6, "Числа и вычисления", "Теория по числам и вычислениям (дроби, степени, корни, порядок действий)."),
@@ -97,14 +93,12 @@ def init_db():
             (25, "Геометрическая задача повышенной сложности", "Теория по комбинированным фигурам, дополнительным построениям.")
         ]
 
-        # Сначала создаём task_type для номера 0 (группа 1-5) и для 6-25
         for num, desc, theory in task_numbers_with_theory:
             c.execute("INSERT INTO task_types (subject_id, number, description, theory) VALUES (?, ?, ?, ?)",
                       (1, num, desc, theory))
 
-        # Определяем подтемы для каждого номера
         subtopics = {
-            0: [  # Задания 1–5
+            0: [
                 "Чтение и интерпретация текста",
                 "Работа с таблицами и тарифами",
                 "Проценты и доли в реальных задачах",
@@ -112,7 +106,7 @@ def init_db():
                 "Работа со схемами/планами (если в варианте)"
             ],
             6: [
-                "Сложение и вычитание обыкновенных дробей ✅",
+                "Сложение и вычитание обыкновенных дробей",  # убрали ✅
                 "Умножение и деление обыкновенных дробей",
                 "Действия с десятичными дробями",
                 "Смешанные числа и совместные действия",
@@ -235,7 +229,6 @@ def init_db():
             ]
         }
 
-        # Для каждого номера получаем его task_type_id и создаём подтипы
         for num, subtopic_list in subtopics.items():
             c.execute("SELECT id FROM task_types WHERE subject_id=1 AND number=?", (num,))
             row = c.fetchone()
@@ -244,7 +237,6 @@ def init_db():
                 for name in subtopic_list:
                     c.execute("INSERT INTO subtask_types (task_type_id, name) VALUES (?, ?)", (task_type_id, name))
 
-        # Добавляем тестовые задания для каждого подтипа (заглушки)
         c.execute("SELECT id FROM subtask_types")
         all_subtask_ids = c.fetchall()
         for sid in all_subtask_ids:
@@ -274,7 +266,6 @@ def get_subjects(exam_type):
 def get_task_types(subject_id):
     conn = sqlite3.connect('bot_database.db')
     c = conn.cursor()
-    # Сортируем: сначала номер 0, затем 6,7,... 
     c.execute("SELECT id, number, description, theory FROM task_types WHERE subject_id = ? ORDER BY number", (subject_id,))
     rows = c.fetchall()
     conn.close()
@@ -356,10 +347,10 @@ def task_types_keyboard(subject_id):
 
 def subtask_types_keyboard(task_type_id):
     kb = []
+    # Кнопка "Теория" теперь первая
+    kb.append([KeyboardButton(text="📚 Теория")])
     for st_id, name in get_subtask_types(task_type_id):
         kb.append([KeyboardButton(text=name)])
-    # Добавляем кнопку "Теория" и "Назад"
-    kb.append([KeyboardButton(text="📚 Теория")])
     kb.append([KeyboardButton(text="🔙 Назад к заданиям")])
     return ReplyKeyboardMarkup(keyboard=kb, resize_keyboard=True)
 
@@ -461,7 +452,6 @@ async def handle_task_type(message: types.Message, state: FSMContext):
         return
     task_type_id, theory = row
     await state.update_data(task_type_id=task_type_id)
-    # Показываем теорию и список подтем
     if num == 0:
         await message.answer(f"📚 Теория по заданиям 1–5:\n{theory}")
     else:
@@ -485,7 +475,6 @@ async def handle_subtask(message: types.Message, state: FSMContext):
         await message.answer("Главное меню:", reply_markup=main_keyboard())
         return
     if message.text == "📚 Теория":
-        # Повторно показываем теорию
         data = await state.get_data()
         task_type_id = data.get('task_type_id')
         conn = sqlite3.connect('bot_database.db')
@@ -503,7 +492,6 @@ async def handle_subtask(message: types.Message, state: FSMContext):
             await message.answer("Теория не найдена.")
         return
 
-    # Иначе выбираем подтему
     data = await state.get_data()
     task_type_id = data.get('task_type_id')
     subtasks = get_subtask_types(task_type_id)
