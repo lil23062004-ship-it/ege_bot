@@ -10,7 +10,7 @@ import sqlite3
 import random
 import re
 
-TOKEN = os.getenv("token") or "ВАШ_ТОКЕН"
+TOKEN = os.getenv("token") or "8943162754:AAE4-orBjLErOKcNeYfrlGFXOvYB72G8f0M"
 
 storage = MemoryStorage()
 bot = Bot(token=TOKEN, base_url="https://telegram-bot-api.mia.ec/bot")
